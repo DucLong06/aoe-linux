@@ -24,7 +24,7 @@
 # cnc-ddraw for crisp borderless fullscreen scaling, and the game files.
 set -euo pipefail
 
-VERSION="0.1.10"
+VERSION="0.1.11"
 
 # Pinned downloads: name, url, sha256. Bump together, never one without the other.
 WINE_VER="11.22"
@@ -466,6 +466,48 @@ game_running() { pgrep -u "$(id -u)" -fi '^[a-z]:\\.*\\(empires|empiresx|empires
 # user's other Wine/Bottles prefixes are not touched.
 stop_leftovers() { if [ -x "$RUNTIME/bin/wineserver" ]; then "$RUNTIME/bin/wineserver" -k 2>/dev/null || true; fi; }
 
+# Anything of ours still open in the prefix that must not be killed: a game, or
+# the cnc-ddraw display settings window (aoe-linux display).
+prefix_busy() {
+    game_running && return 0
+    pgrep -u "$(id -u)" -fi '^[a-z]:\\.*\\cnc-ddraw config\.exe' >/dev/null 2>&1
+}
+
+# The steps "is a game running? -> stop leftover Wine -> start the game" must
+# not interleave between two launches: a double click would otherwise run
+# wineserver -k while the first game is still starting. LAUNCH_FD holds a lock
+# file; launch_handoff passes it to a small helper that lets go once the game
+# process is visible (or after 20 s), so the lock is never held during play and
+# no Wine process inherits it.
+LAUNCH_FD=""
+launch_lock() {
+    command -v flock >/dev/null 2>&1 || return 0
+    [ -z "$LAUNCH_FD" ] || return 0
+    mkdir -p "$DATA"
+    exec {LAUNCH_FD}>"$DATA/.launch.lock"
+    flock -w 60 "$LAUNCH_FD" || true
+}
+launch_unlock() {
+    [ -n "$LAUNCH_FD" ] || return 0
+    exec {LAUNCH_FD}>&-
+    LAUNCH_FD=""
+}
+launch_handoff() {
+    [ -n "$LAUNCH_FD" ] || return 0
+    (
+        set +e; i=0
+        while [ $i -lt 40 ] && ! game_running; do sleep 0.5; i=$((i + 1)); done
+    ) </dev/null >/dev/null 2>&1 &
+    launch_unlock
+}
+
+# Commands that restart Wine (registry writes) would close a running game.
+need_game_closed() {
+    if game_running; then
+        die "Close the game first, then run this again" "Hãy thoát game trước rồi chạy lại lệnh này"
+    fi
+}
+
 # GNOME (and KDE) stop compositing a window that covers the whole screen
 # ("unredirect") and start again whenever something changes on top of it. Each
 # switch shows the desktop behind the game (the terminal, the browser) for a
@@ -552,6 +594,7 @@ player_name() {
 set_name() {
     local n=${1:-}
     [ -n "$n" ] || { say "Player name: %s" "Tên người chơi: %s" "$(player_name)"; return; }
+    if [ -d "$GAMES/aoe1" ]; then need_game_closed; fi
     cfg_set name "${n//|/}"
     if [ -d "$GAMES/aoe1" ]; then write_registry aoe1; fi
     say "Player name set: %s" "Đã đặt tên người chơi: %s" "$(player_name)"
@@ -703,8 +746,10 @@ play() {
     fi
     cd "$(dirname "$dir/$exe")"
     # A Wine left over from an earlier run (DirectPlay's dplaysvr.exe keeps it
-    # alive for days) is stopped first, so every launch starts clean.
-    game_running || stop_leftovers
+    # alive for days) is stopped first, so every launch starts clean. The lock
+    # keeps a second click from killing a game that is still starting.
+    launch_lock
+    prefix_busy || stop_leftovers
     no_ime
     if [[ $game == aoe1* ]]; then firewall_check; fi
     # One log per run, the last 10 kept, with Wine's error channel on so a crash
@@ -723,6 +768,7 @@ play() {
     # frames late (the lobby showed "Ready" one click behind), so the default
     # leaves the window unredirected. `aoe-linux composite on` trades that for
     # no desktop flash when clicking fast.
+    launch_handoff
     if [ "$(cfg_get composite)" = on ]; then keep_composited; fi
     local t0 rc=0; t0=$(date +%s)
     # NOSTARTUP skips the intro videos (they can crash the game)
@@ -732,8 +778,10 @@ play() {
     # Microsoft's dplaysvr.exe does not quit with the game: it keeps Wine running
     # and port 47624 open. Close it when no other game window is left (the game
     # process can take a moment to go away after wine returns).
+    launch_lock
     local i; for i in 1 2 3 4 5 6 7 8 9 10; do game_running || break; sleep 0.5; done
-    game_running || stop_leftovers
+    prefix_busy || stop_leftovers
+    launch_unlock
     if [ "$rc" != 0 ] || grep -qE 'Unhandled exception|Unhandled page fault|wine: Unhandled' "$run"; then
         echo "# CRASH" >>"$run"
         local msg
@@ -995,6 +1043,7 @@ case "$cmd" in
     folder)        open_folder ;;
     doctor)        doctor ;;
     repair)        [ -x "$WINE" ] || die "Not set up yet: aoe-linux setup" "Chưa cài: aoe-linux setup"
+                   need_game_closed
                    if [ -d "$GAMES/aoe1" ]; then rm -f "$WINEPREFIX/drive_c/windows/syswow64/dpwsockx.dll"; install_dplay; write_registry aoe1; fi
                    if [ -d "$GAMES/aoe2" ]; then write_registry aoe2; fi
                    write_desktop_entries; say "Repaired" "Đã sửa xong" ;;
