@@ -718,7 +718,7 @@ play() {
     } >"$run"
     ln -sfn "$run" "$LOG"
     # shellcheck disable=SC2012
-    ls -1t "$LOGDIR"/play-*.log 2>/dev/null | tail -n +11 | xargs -r rm -f
+    ls -1t "$LOGDIR"/play-*.log 2>/dev/null | tail -n +11 | xargs -r -d '\n' rm -f
     # Opt-in only: on NVIDIA + GNOME X11 a composited fullscreen game shows its
     # frames late (the lobby showed "Ready" one click behind), so the default
     # leaves the window unredirected. `aoe-linux composite on` trades that for
