@@ -11,7 +11,7 @@
 #   aoe-linux proxy [URL|off] save a proxy for downloads (menu launches use it too)
 #   aoe-linux lan             how to play on the LAN + this machine's address
 #   aoe-linux firewall [open|status|never|ask]  open the LAN ports in ufw
-#   aoe-linux perf [smooth|sharp|safe]  smooth = all cores + OpenGL (default), sharp = + FSR, safe = old pinned mode
+#   aoe-linux perf [smooth|sharp|safe|light]  smooth = all cores + OpenGL (default), sharp = + FSR, safe = old pinned mode, light = GDI for no GPU (auto)
 #   aoe-linux name ["Name"]   show / set the multiplayer player name
 #   aoe-linux ime [on|off]    input method (Unikey, Bamboo...) in game: off by default
 #   aoe-linux vsync [on|off]  vsync, off by default (less input lag)
@@ -24,7 +24,7 @@
 # cnc-ddraw for crisp borderless fullscreen scaling, and the game files.
 set -euo pipefail
 
-VERSION="0.1.9"
+VERSION="0.1.10"
 
 # Pinned downloads: name, url, sha256. Bump together, never one without the other.
 WINE_VER="11.22"
@@ -643,11 +643,17 @@ ime_cmd() {
 #   smooth (default): all cores, OpenGL, bilinear
 #   sharp:  all cores, OpenGL, FSR (crisper, needs a real GPU)
 #   safe:   the old pinned mode, for a game that freezes or loses sound
+#   light:  no GPU (virtual machine, remote desktop, broken driver): OpenGL would
+#           run on the CPU (llvmpipe), so cnc-ddraw draws with GDI instead.
+#           Chosen automatically when smooth is set and no GPU is found.
 apply_perf() {
-    local ini=$1 bil='Shaders\interpolation\bilinear.glsl'
-    case "$(cfg_get perf)" in
+    local ini=$1 bil='Shaders\interpolation\bilinear.glsl' mode
+    mode=$(cfg_get perf); mode=${mode:-smooth}
+    if [ "$mode" = smooth ] && software_gl; then mode=light; fi
+    case "$mode" in
         safe)  ini_set "$ini" singlecpu true;  ini_set "$ini" renderer auto;   ini_set "$ini" shader "$bil" ;;
         sharp) ini_set "$ini" singlecpu false; ini_set "$ini" renderer opengl; ini_set "$ini" shader 'Shaders\interpolation\fsr.glsl' ;;
+        light) ini_set "$ini" singlecpu false; ini_set "$ini" renderer gdi;    ini_set "$ini" shader "$bil" ;;
         *)     ini_set "$ini" singlecpu false; ini_set "$ini" renderer opengl; ini_set "$ini" shader "$bil" ;;
     esac
     # vsync adds a frame of input lag and, with a compositor, makes the menus
@@ -655,13 +661,28 @@ apply_perf() {
     if [ "$(cfg_get vsync)" = on ]; then ini_set "$ini" vsync true; else ini_set "$ini" vsync false; fi
 }
 
+# Does OpenGL run on the CPU here (no usable GPU)? glxinfo gives the answer when
+# installed; without it, no DRM render node and no NVIDIA device means no GPU.
+software_gl() {
+    [ "${LIBGL_ALWAYS_SOFTWARE:-}" = 1 ] && return 0
+    if command -v glxinfo >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then
+        local r; r=$(glxinfo -B 2>/dev/null | sed -n 's/.*renderer string: //p')
+        if [ -n "$r" ]; then
+            case "$r" in *llvmpipe*|*softpipe*|*[Ss]oftware*|*SWR*) return 0 ;; *) return 1 ;; esac
+        fi
+    fi
+    if compgen -G '/dev/dri/renderD*' >/dev/null || [ -e /dev/nvidia0 ]; then return 1; fi
+    return 0
+}
+
 perf_cmd() {
     case "${1:-}" in
+        light)  cfg_set perf light;  say "Light mode: GDI drawing, for machines without a GPU" "Chế độ nhẹ: vẽ bằng GDI, cho máy không có card đồ họa" ;;
         smooth) cfg_set perf smooth; say "Smooth mode: all CPU cores, OpenGL, light upscaling (default)" "Chế độ mượt: dùng mọi nhân CPU, OpenGL, phóng ảnh nhẹ (mặc định)" ;;
         sharp)  cfg_set perf sharp;  say "Sharp mode: like smooth but FSR upscaling (crisper, needs a dedicated GPU)" "Chế độ nét: như mượt nhưng phóng ảnh bằng FSR (nét hơn, cần card đồ họa rời)" ;;
         safe)   cfg_set perf safe;   say "Safe mode: one CPU core, renderer auto (use it if the game freezes or sound breaks)" "Chế độ an toàn: một nhân CPU, renderer auto (dùng khi game bị đơ hoặc mất tiếng)" ;;
-        "")     say "Mode: %s (smooth|sharp|safe)" "Chế độ: %s (smooth|sharp|safe)" "$(cfg_get perf | grep . || echo smooth)" ;;
-        *)      die "Use: aoe-linux perf smooth|sharp|safe" "Cách dùng: aoe-linux perf smooth|sharp|safe" ;;
+        "")     say "Mode: %s (smooth|sharp|safe|light)" "Chế độ: %s (smooth|sharp|safe|light)" "$(cfg_get perf | grep . || echo smooth)" ;;
+        *)      die "Use: aoe-linux perf smooth|sharp|safe|light" "Cách dùng: aoe-linux perf smooth|sharp|safe|light" ;;
     esac
 }
 
@@ -693,11 +714,11 @@ play() {
     {
         echo "# aoe-linux $VERSION | $game $mode | $(date '+%F %T')"
         echo "# session=${XDG_SESSION_TYPE:-?} display=${DISPLAY:-} wayland=${WAYLAND_DISPLAY:-} ime=$(cfg_get ime)"
-        if command -v xrandr >/dev/null 2>&1; then xrandr --listmonitors 2>/dev/null | sed 's/^/# /'; fi
+        if command -v xrandr >/dev/null 2>&1; then xrandr --listmonitors 2>/dev/null | sed 's/^/# /' || true; fi
     } >"$run"
     ln -sfn "$run" "$LOG"
     # shellcheck disable=SC2012
-    ls -1t "$LOGDIR"/play-*.log 2>/dev/null | tail -n +11 | xargs -r rm -f
+    ls -1t "$LOGDIR"/play-*.log 2>/dev/null | tail -n +11 | xargs -r -d '\n' rm -f
     # Opt-in only: on NVIDIA + GNOME X11 a composited fullscreen game shows its
     # frames late (the lobby showed "Ready" one click behind), so the default
     # leaves the window unredirected. `aoe-linux composite on` trades that for
@@ -915,16 +936,18 @@ doctor() {
     command -v zenity >/dev/null || say "zenity:  missing, setup works from the terminal only" "zenity:  không có, chỉ cài được từ terminal"
     if command -v glxinfo >/dev/null; then say "GPU:     %s" "GPU:     %s" "$(glxinfo -B 2>/dev/null | sed -n 's/.*renderer string: //p')"; fi
     say "Proxy:   %s" "Proxy:   %s" "$(proxy_desc)"
-    say "Mode:    %s (aoe-linux perf)" "Chế độ:  %s (aoe-linux perf)" "$(cfg_get perf | grep . || echo smooth)"
+    local pm; pm=$(cfg_get perf | grep . || echo smooth); if [ "$pm" = smooth ] && software_gl; then pm=$(say "smooth -> light (no GPU found)" "smooth -> light (không thấy card đồ họa)"); fi
+    say "Mode:    %s (aoe-linux perf)" "Chế độ:  %s (aoe-linux perf)" "$pm"
     if ufw_enabled; then say "Firewall: ufw on, LAN ports opened for: %s (aoe-linux firewall status)" "Tường lửa: ufw bật, đã mở cổng LAN cho: %s (aoe-linux firewall status)" "$(cfg_get firewall_nets | grep . || echo -)"; fi
     if [ -e "$LOG" ]; then
         local real; real=$(readlink -f "$LOG")
         say "Last run log: %s" "Log lần chơi gần nhất: %s" "$real"
-        grep -E '^# (aoe-linux|exit|CRASH)' "$real" | sed 's/^/  /'
+        # pipefail: a grep that finds nothing must not end doctor
+        grep -E '^# (aoe-linux|exit|CRASH)' "$real" | sed 's/^/  /' || true
         # the distinct Wine errors, most frequent first, minus GPU/EGL noise
         grep -aE ':(err|warn):' "$real" | grep -avE 'libEGL|NtUserChangeDisplaySettings|winemenubuilder' \
-            | sed -E 's/^[0-9a-f]{4}://' | sort | uniq -c | sort -rn | head -8 | sed 's/^/  /'
-        local n; n=$(grep -l '^# CRASH' "$LOGDIR"/play-*.log 2>/dev/null | wc -l)
+            | sed -E 's/^[0-9a-f]{4}://' | sort | uniq -c | sort -rn | head -8 | sed 's/^/  /' || true
+        local n; n=$(grep -l '^# CRASH' "$LOGDIR"/play-*.log 2>/dev/null | wc -l || true)
         [ "$n" -gt 0 ] && say "Crashes in the last 10 runs: %s (logs in %s)" "Số lần crash trong 10 lần chơi gần nhất: %s (log ở %s)" "$n" "$LOGDIR"
     fi
     [ $ok = 1 ] && say "All good." "Mọi thứ ổn." || return 1
