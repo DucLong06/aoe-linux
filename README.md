@@ -189,9 +189,11 @@ thêm mục cho AoE II.
 | `aoe-linux proxy [URL\|off]` | Lưu, xem hoặc bỏ proxy để tải |
 | `aoe-linux lan` | Hướng dẫn chơi LAN và địa chỉ IP máy này |
 | `aoe-linux firewall [open\|status\|never\|ask]` | Mở cổng LAN trong ufw, xem lệnh cho mạng của máy, tắt/bật câu hỏi |
-| `aoe-linux perf [smooth\|sharp\|safe]` | `smooth` (mặc định): mọi nhân CPU + OpenGL, mượt. `sharp`: thêm FSR cho nét hơn (cần card rời). `safe`: chế độ cũ, một nhân CPU |
+| `aoe-linux perf [smooth\|sharp\|safe\|light]` | `smooth` (mặc định): mọi nhân CPU + OpenGL, mượt. `sharp`: thêm FSR cho nét hơn (cần card rời). `safe`: chế độ cũ, một nhân CPU. `light`: vẽ bằng GDI cho máy không có card đồ họa (tự chọn khi không thấy card) |
 | `aoe-linux name ["Tên"]` | Xem hoặc đổi tên người chơi |
 | `aoe-linux ime [on\|off]` | Bộ gõ trong game: mặc định tắt (`on` để dùng bộ gõ của máy) |
+| `aoe-linux vsync [on\|off]` | Vsync: mặc định tắt (đỡ trễ khi bấm); `on` nếu hình bị xé |
+| `aoe-linux composite [on\|off]` | Giữ GNOME ghép hình cửa sổ game: hết chớp desktop, nhưng khung hình hiện chậm hơn; mặc định tắt |
 | `aoe-linux repair` | Làm lại DirectPlay, registry, menu khi có trục trặc |
 | `aoe-linux uninstall` | Xoá game, save và Wine (có hỏi trước) |
 
@@ -211,7 +213,9 @@ Gỡ hẳn: `aoe-linux uninstall` rồi `sudo apt remove aoe-linux`
 - **Máy không có card đồ họa** (máy ảo, Remote Desktop, driver hỏng): OpenGL phải chạy bằng
   CPU nên rất chậm. Từ 0.1.10 aoe-linux tự nhận ra (xem dòng GPU/Chế độ trong
   `aoe-linux doctor`) và chuyển sang vẽ bằng GDI (`aoe-linux perf light`). Máy có card
-  tích hợp Intel/AMD vẫn dùng chế độ mượt bình thường.
+  tích hợp Intel/AMD vẫn dùng chế độ mượt bình thường. Nếu `doctor` vẫn báo `smooth` trên
+  máy như vậy (ví dụ Remote Desktop vào máy có card mà chưa cài `glxinfo`, gói `mesa-utils`),
+  tự bật bằng `aoe-linux perf light`.
 
 - Chạy `aoe-linux doctor`: báo phiên bản Wine, thư viện còn thiếu, font, GPU, proxy,
   tường lửa, và các lỗi chính của lần chơi gần nhất.

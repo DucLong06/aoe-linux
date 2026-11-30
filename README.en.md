@@ -143,9 +143,11 @@ machine's address**.
 | `aoe-linux proxy [URL\|off]` | Save, show or remove the download proxy |
 | `aoe-linux lan` | LAN how-to and this machine's address |
 | `aoe-linux firewall [open\|status\|never\|ask]` | Open the LAN ports in ufw / show the commands |
-| `aoe-linux perf [smooth\|sharp\|safe]` | `smooth` (default): all cores + OpenGL. `sharp`: + FSR upscaling (dedicated GPU). `safe`: old single-core mode |
+| `aoe-linux perf [smooth\|sharp\|safe\|light]` | `smooth` (default): all cores + OpenGL. `sharp`: + FSR upscaling (dedicated GPU). `safe`: old single-core mode. `light`: GDI drawing for machines without a GPU (picked automatically when none is found) |
 | `aoe-linux name ["Name"]` | Show or set the player name |
 | `aoe-linux ime [on\|off]` | Input method in game: off by default (`on` keeps the desktop one) |
+| `aoe-linux vsync [on\|off]` | Vsync: off by default (less input lag); `on` if the picture tears |
+| `aoe-linux composite [on\|off]` | Keep GNOME compositing the game window: no desktop flash, but frames show later; off by default |
 | `aoe-linux repair` | Redo DirectPlay, registry and menu entries |
 | `aoe-linux uninstall` | Remove the game, saves and Wine (asks first) |
 
@@ -158,7 +160,9 @@ Messages follow your system language (English or Vietnamese); force one with `AO
 - No GPU at all (virtual machine, remote desktop, broken driver): OpenGL runs on the
   CPU (llvmpipe) and is slow. Since 0.1.10 aoe-linux detects it (see GPU/Mode in
   `aoe-linux doctor`) and draws with GDI instead (`aoe-linux perf light`). Intel/AMD
-  integrated GPUs keep the normal smooth mode.
+  integrated GPUs keep the normal smooth mode. If `doctor` still says `smooth` on such a
+  machine (for example a remote desktop session on a PC that has a GPU, without `glxinfo`
+  from `mesa-utils` installed), switch by hand with `aoe-linux perf light`.
 - Stuttering while scrolling: 0.1.6 defaults to `aoe-linux perf smooth`. cnc-ddraw's
   stock `singlecpu=true` pins the game to one core and `renderer=auto` goes through
   Direct3D9, which Wine translates to OpenGL anyway. All cores + direct OpenGL gave

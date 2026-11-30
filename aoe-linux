@@ -936,7 +936,7 @@ doctor() {
     command -v zenity >/dev/null || say "zenity:  missing, setup works from the terminal only" "zenity:  không có, chỉ cài được từ terminal"
     if command -v glxinfo >/dev/null; then say "GPU:     %s" "GPU:     %s" "$(glxinfo -B 2>/dev/null | sed -n 's/.*renderer string: //p')"; fi
     say "Proxy:   %s" "Proxy:   %s" "$(proxy_desc)"
-    local pm; pm=$(cfg_get perf | grep . || echo smooth); if [ "$pm" = smooth ] && software_gl; then pm="smooth -> light (no GPU found)"; fi
+    local pm; pm=$(cfg_get perf | grep . || echo smooth); if [ "$pm" = smooth ] && software_gl; then pm=$(say "smooth -> light (no GPU found)" "smooth -> light (không thấy card đồ họa)"); fi
     say "Mode:    %s (aoe-linux perf)" "Chế độ:  %s (aoe-linux perf)" "$pm"
     if ufw_enabled; then say "Firewall: ufw on, LAN ports opened for: %s (aoe-linux firewall status)" "Tường lửa: ufw bật, đã mở cổng LAN cho: %s (aoe-linux firewall status)" "$(cfg_get firewall_nets | grep . || echo -)"; fi
     if [ -e "$LOG" ]; then
