@@ -714,7 +714,7 @@ play() {
     {
         echo "# aoe-linux $VERSION | $game $mode | $(date '+%F %T')"
         echo "# session=${XDG_SESSION_TYPE:-?} display=${DISPLAY:-} wayland=${WAYLAND_DISPLAY:-} ime=$(cfg_get ime)"
-        if command -v xrandr >/dev/null 2>&1; then xrandr --listmonitors 2>/dev/null | sed 's/^/# /'; fi
+        if command -v xrandr >/dev/null 2>&1; then xrandr --listmonitors 2>/dev/null | sed 's/^/# /' || true; fi
     } >"$run"
     ln -sfn "$run" "$LOG"
     # shellcheck disable=SC2012
@@ -942,11 +942,12 @@ doctor() {
     if [ -e "$LOG" ]; then
         local real; real=$(readlink -f "$LOG")
         say "Last run log: %s" "Log lần chơi gần nhất: %s" "$real"
-        grep -E '^# (aoe-linux|exit|CRASH)' "$real" | sed 's/^/  /'
+        # pipefail: a grep that finds nothing must not end doctor
+        grep -E '^# (aoe-linux|exit|CRASH)' "$real" | sed 's/^/  /' || true
         # the distinct Wine errors, most frequent first, minus GPU/EGL noise
         grep -aE ':(err|warn):' "$real" | grep -avE 'libEGL|NtUserChangeDisplaySettings|winemenubuilder' \
-            | sed -E 's/^[0-9a-f]{4}://' | sort | uniq -c | sort -rn | head -8 | sed 's/^/  /'
-        local n; n=$(grep -l '^# CRASH' "$LOGDIR"/play-*.log 2>/dev/null | wc -l)
+            | sed -E 's/^[0-9a-f]{4}://' | sort | uniq -c | sort -rn | head -8 | sed 's/^/  /' || true
+        local n; n=$(grep -l '^# CRASH' "$LOGDIR"/play-*.log 2>/dev/null | wc -l || true)
         [ "$n" -gt 0 ] && say "Crashes in the last 10 runs: %s (logs in %s)" "Số lần crash trong 10 lần chơi gần nhất: %s (log ở %s)" "$n" "$LOGDIR"
     fi
     [ $ok = 1 ] && say "All good." "Mọi thứ ổn." || return 1
