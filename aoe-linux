@@ -747,8 +747,11 @@ play() {
     [ -n "$game" ] || game=$(default_game)
     [ -n "$game" ] || die "No game installed. Run: aoe-linux setup" "Chưa có game. Chạy: aoe-linux setup"
     exe=$(exe_for "$game"); [ -n "$exe" ] || die "%s is not installed" "Chưa cài %s" "$game"
-    case $game in aoe1*) dir="$GAMES/aoe1"; install_dplay
-                         grep -q 'Default Age Of Empires Multiplayer Service' "$WINEPREFIX/user.reg" 2>/dev/null || write_registry aoe1 ;;
+    case $game in aoe1*) dir="$GAMES/aoe1"
+                         # both repairs restart Wine: not while a game or the display window is open
+                         if ! prefix_busy; then install_dplay
+                             grep -q 'Default Age Of Empires Multiplayer Service' "$WINEPREFIX/user.reg" 2>/dev/null || write_registry aoe1
+                         fi ;;
                   *) dir="$GAMES/aoe2" ;; esac
     local ini; ini="$(dirname "$dir/$exe")/ddraw.ini"
     if [ -f "$ini" ]; then
@@ -1050,7 +1053,7 @@ case "$cmd" in
                    esac ;;
     play|run)      play "${1:-}" ;;
     windowed)      play "${1:-}" windowed ;;
-    setup|import)  setup "${1:-}" ;;
+    setup|import)  need_game_closed; setup "${1:-}" ;;
     display)       display_settings ;;
     folder)        open_folder ;;
     doctor)        doctor ;;
