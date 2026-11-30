@@ -164,11 +164,14 @@ Messages follow your system language (English or Vietnamese); force one with `AO
 
 - Run `aoe-linux doctor`: Wine version, missing libraries, fonts, GPU, proxy,
   firewall and the main errors of the last run.
-- The game closed unexpectedly: aoe-linux shows the log path. The last 5 runs are
+- The game closed unexpectedly: aoe-linux shows the log path. The last 10 runs are
   kept in `~/.local/share/aoe-linux/logs/`; send that file with what you were doing.
 - Download failed: the dialog now says why (DNS, timeout, TLS...) and which proxy
   was used.
 - Boxes instead of text in game: `sudo apt install fonts-liberation`.
+- Name / chat input boxes look half white, half black with small text in fullscreen:
+  a limit of cnc-ddraw upscaling under Wine; typing and chat still work. For clean
+  boxes use **Play in a window** (right-click the icon).
 - Nothing appears on the first click: `sudo apt install zenity`, or set up from
   a terminal with `aoe-linux setup <file.zip>`.
 - A pasted Drive link says "The link gives a web page": Google Drive hit its

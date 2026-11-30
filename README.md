@@ -212,10 +212,13 @@ Gỡ hẳn: `aoe-linux uninstall` rồi `sudo apt remove aoe-linux`
 - Chạy `aoe-linux doctor`: báo phiên bản Wine, thư viện còn thiếu, font, GPU, proxy,
   tường lửa, và các lỗi chính của lần chơi gần nhất.
 - **Game bị thoát đột ngột (crash):** aoe-linux hiện thông báo kèm đường dẫn file log.
-  Log của **5 lần chơi gần nhất** nằm trong `~/.local/share/aoe-linux/logs/`
+  Log của **10 lần chơi gần nhất** nằm trong `~/.local/share/aoe-linux/logs/`
   (`last-run.log` trỏ tới lần mới nhất). Gửi file đó kèm việc đang làm lúc crash
   (Alt+Tab, đổi màn hình, đang chơi LAN...) khi báo lỗi.
 - Chữ trong game bị ô vuông: `sudo apt install fonts-liberation`.
+- Ô gõ tên / ô chat khi chơi toàn màn hình bị nửa trắng nửa đen, chữ nhỏ: giới hạn của
+  cnc-ddraw khi phóng to game trong Wine, vẫn gõ và chat bình thường. Muốn ô hiện đúng
+  thì chọn **Chơi trong cửa sổ** (chuột phải icon).
 - Lần đầu bấm không thấy cửa sổ nào: `sudo apt install zenity`, hoặc cài bằng
   terminal với `aoe-linux setup <file.zip>`.
 - Dán link Drive báo "Link trả về trang web": Google Drive tạm khoá vì quá nhiều
