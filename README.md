@@ -208,6 +208,10 @@ Gỡ hẳn: `aoe-linux uninstall` rồi `sudo apt remove aoe-linux`
   bilinear như bản repack. Máy có card rời muốn nét hơn thì dùng `aoe-linux perf sharp`.
   Nếu ở chế độ mượt mà game bị đơ hoặc mất tiếng, chạy `aoe-linux perf safe` để quay
   về chế độ cũ.
+- **Máy không có card đồ họa** (máy ảo, Remote Desktop, driver hỏng): OpenGL phải chạy bằng
+  CPU nên rất chậm. Từ 0.1.10 aoe-linux tự nhận ra (xem dòng GPU/Chế độ trong
+  `aoe-linux doctor`) và chuyển sang vẽ bằng GDI (`aoe-linux perf light`). Máy có card
+  tích hợp Intel/AMD vẫn dùng chế độ mượt bình thường.
 
 - Chạy `aoe-linux doctor`: báo phiên bản Wine, thư viện còn thiếu, font, GPU, proxy,
   tường lửa, và các lỗi chính của lần chơi gần nhất.

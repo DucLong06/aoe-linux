@@ -155,6 +155,10 @@ Messages follow your system language (English or Vietnamese); force one with `AO
 
 ## Troubleshooting
 
+- No GPU at all (virtual machine, remote desktop, broken driver): OpenGL runs on the
+  CPU (llvmpipe) and is slow. Since 0.1.10 aoe-linux detects it (see GPU/Mode in
+  `aoe-linux doctor`) and draws with GDI instead (`aoe-linux perf light`). Intel/AMD
+  integrated GPUs keep the normal smooth mode.
 - Stuttering while scrolling: 0.1.6 defaults to `aoe-linux perf smooth`. cnc-ddraw's
   stock `singlecpu=true` pins the game to one core and `renderer=auto` goes through
   Direct3D9, which Wine translates to OpenGL anyway. All cores + direct OpenGL gave
