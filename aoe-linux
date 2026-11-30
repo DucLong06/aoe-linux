@@ -22,7 +22,7 @@
 # cnc-ddraw for crisp borderless fullscreen scaling, and the game files.
 set -euo pipefail
 
-VERSION="0.1.6"
+VERSION="0.1.7"
 
 # Pinned downloads: name, url, sha256. Bump together, never one without the other.
 WINE_VER="11.22"
@@ -456,6 +456,13 @@ write_registry() {
 
 wine_stop() { "$RUNTIME/bin/wineserver" -k 2>/dev/null || true; "$RUNTIME/bin/wineserver" -w 2>/dev/null || true; }
 
+# Is one of the games still open (this user, any of our exes)?
+game_running() { pgrep -u "$(id -u)" -fi '(empires|empiresx|empires2|age2_x1)\.exe' >/dev/null 2>&1; }
+
+# Stop what is left of Wine in OUR prefix only (dplaysvr.exe, services); the
+# user's other Wine/Bottles prefixes are not touched.
+stop_leftovers() { [ -x "$RUNTIME/bin/wineserver" ] && "$RUNTIME/bin/wineserver" -k 2>/dev/null; true; }
+
 # LAN needs Microsoft's DirectPlay: Wine's own one cannot host an AoE game
 # ("Unable to create game"). Take it from the game's own Dplay60a.exe (most AoE
 # copies ship it), else from an old Bottles/winetricks install on this machine.
@@ -645,9 +652,12 @@ play() {
         apply_perf "$ini"
     fi
     cd "$(dirname "$dir/$exe")"
+    # A Wine left over from an earlier run (DirectPlay's dplaysvr.exe keeps it
+    # alive for days) is stopped first, so every launch starts clean.
+    game_running || stop_leftovers
     no_ime
     if [[ $game == aoe1* ]]; then firewall_check; fi
-    # One log per run, the last 5 kept, with Wine's error channel on so a crash
+    # One log per run, the last 10 kept, with Wine's error channel on so a crash
     # leaves something to read (WINEDEBUG=-all would leave nothing).
     mkdir -p "$LOGDIR"
     local run; run="$LOGDIR/play-$(date +%Y%m%d-%H%M%S).log"
@@ -658,12 +668,17 @@ play() {
     } >"$run"
     ln -sfn "$run" "$LOG"
     # shellcheck disable=SC2012
-    ls -1t "$LOGDIR"/play-*.log 2>/dev/null | tail -n +6 | xargs -r rm -f
+    ls -1t "$LOGDIR"/play-*.log 2>/dev/null | tail -n +11 | xargs -r rm -f
     local t0 rc=0; t0=$(date +%s)
     # NOSTARTUP skips the intro videos (they can crash the game)
     AOE_WINEDEBUG="err+all,warn+seh,fixme-all" w "$(basename "$exe")" NOSTARTUP >>"$run" 2>&1 || rc=$?
     local secs=$(( $(date +%s) - t0 ))
     echo "# exit=$rc after ${secs}s" >>"$run"
+    # Microsoft's dplaysvr.exe does not quit with the game: it keeps Wine running
+    # and port 47624 open. Close it when no other game window is left (the game
+    # process can take a moment to go away after wine returns).
+    local i; for i in 1 2 3 4 5 6 7 8 9 10; do game_running || break; sleep 0.5; done
+    game_running || stop_leftovers
     if [ "$rc" != 0 ] || grep -qE 'Unhandled exception|Unhandled page fault|wine: Unhandled' "$run"; then
         echo "# CRASH" >>"$run"
         local msg
@@ -876,7 +891,7 @@ doctor() {
         grep -aE ':(err|warn):' "$real" | grep -avE 'libEGL|NtUserChangeDisplaySettings|winemenubuilder' \
             | sed -E 's/^[0-9a-f]{4}://' | sort | uniq -c | sort -rn | head -8 | sed 's/^/  /'
         local n; n=$(grep -l '^# CRASH' "$LOGDIR"/play-*.log 2>/dev/null | wc -l)
-        [ "$n" -gt 0 ] && say "Crashes in the last 5 runs: %s (logs in %s)" "Số lần crash trong 5 lần chơi gần nhất: %s (log ở %s)" "$n" "$LOGDIR"
+        [ "$n" -gt 0 ] && say "Crashes in the last 10 runs: %s (logs in %s)" "Số lần crash trong 10 lần chơi gần nhất: %s (log ở %s)" "$n" "$LOGDIR"
     fi
     [ $ok = 1 ] && say "All good." "Mọi thứ ổn." || return 1
 }
