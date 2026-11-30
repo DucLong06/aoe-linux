@@ -169,6 +169,8 @@ Messages follow your system language (English or Vietnamese); force one with `AO
 - Download failed: the dialog now says why (DNS, timeout, TLS...) and which proxy
   was used.
 - Boxes instead of text in game: `sudo apt install fonts-liberation`.
+- The screen flashes (desktop shows behind the game) when clicking fast in the lobby:
+  `aoe-linux composite on`. Frames then show a bit later; `aoe-linux composite off` (default).
 - Name / chat input boxes look half white, half black with small text in fullscreen:
   a limit of cnc-ddraw upscaling under Wine; typing and chat still work. For clean
   boxes use **Play in a window** (right-click the icon).

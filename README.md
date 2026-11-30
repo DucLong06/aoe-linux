@@ -216,6 +216,8 @@ Gỡ hẳn: `aoe-linux uninstall` rồi `sudo apt remove aoe-linux`
   (`last-run.log` trỏ tới lần mới nhất). Gửi file đó kèm việc đang làm lúc crash
   (Alt+Tab, đổi màn hình, đang chơi LAN...) khi báo lỗi.
 - Chữ trong game bị ô vuông: `sudo apt install fonts-liberation`.
+- Màn hình chớp (lộ desktop phía sau) khi bấm nhanh trong phòng chờ: `aoe-linux composite on`.
+  Đổi lại khung hình hiện chậm hơn một nhịp; tắt bằng `aoe-linux composite off` (mặc định).
 - Ô gõ tên / ô chat khi chơi toàn màn hình bị nửa trắng nửa đen, chữ nhỏ: giới hạn của
   cnc-ddraw khi phóng to game trong Wine, vẫn gõ và chat bình thường. Muốn ô hiện đúng
   thì chọn **Chơi trong cửa sổ** (chuột phải icon).
