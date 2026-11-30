@@ -456,12 +456,36 @@ write_registry() {
 
 wine_stop() { "$RUNTIME/bin/wineserver" -k 2>/dev/null || true; "$RUNTIME/bin/wineserver" -w 2>/dev/null || true; }
 
-# Is one of the games still open (this user, any of our exes)?
-game_running() { pgrep -u "$(id -u)" -fi '(empires|empiresx|empires2|age2_x1)\.exe' >/dev/null 2>&1; }
+# Is one of the games still open? Wine shows game processes as "C:\...\Empiresx.exe",
+# so other programs that only mention the name (an editor, a shell) do not count.
+game_running() { pgrep -u "$(id -u)" -fi '^[a-z]:\\.*\\(empires|empiresx|empires2|age2_x1)\.exe' >/dev/null 2>&1; }
 
 # Stop what is left of Wine in OUR prefix only (dplaysvr.exe, services); the
 # user's other Wine/Bottles prefixes are not touched.
 stop_leftovers() { [ -x "$RUNTIME/bin/wineserver" ] && "$RUNTIME/bin/wineserver" -k 2>/dev/null; true; }
+
+# GNOME (and KDE) stop compositing a window that covers the whole screen
+# ("unredirect") and start again whenever something changes on top of it. Each
+# switch shows the desktop behind the game (the terminal, the browser) for a
+# frame, so clicking around fast in the lobby makes the screen flash. The game
+# window asks the compositor to stay composited (_NET_WM_BYPASS_COMPOSITOR=2),
+# which removes the switch. X11 only; nothing happens without xprop/xwininfo.
+keep_composited() {
+    [ -n "${DISPLAY:-}" ] && command -v xprop >/dev/null 2>&1 && command -v xwininfo >/dev/null 2>&1 || return 0
+    (
+        set +e
+        seen="" i=0
+        while [ $i -lt 30 ] || game_running; do
+            i=$((i + 1)); sleep 1
+            [ $i -gt 3600 ] && break
+            for id in $(xwininfo -root -tree 2>/dev/null \
+                        | awk '/"(empires|empiresx|empires2|age2_x1)\.exe"/ && !/Default IME/ {print $1}'); do
+                case " $seen " in *" $id "*) continue ;; esac
+                xprop -id "$id" -f _NET_WM_BYPASS_COMPOSITOR 32c -set _NET_WM_BYPASS_COMPOSITOR 2 && seen="$seen $id"
+            done
+        done
+    ) </dev/null >/dev/null 2>&1 &
+}
 
 # LAN needs Microsoft's DirectPlay: Wine's own one cannot host an AoE game
 # ("Unable to create game"). Take it from the game's own Dplay60a.exe (most AoE
@@ -669,6 +693,7 @@ play() {
     ln -sfn "$run" "$LOG"
     # shellcheck disable=SC2012
     ls -1t "$LOGDIR"/play-*.log 2>/dev/null | tail -n +11 | xargs -r rm -f
+    keep_composited
     local t0 rc=0; t0=$(date +%s)
     # NOSTARTUP skips the intro videos (they can crash the game)
     AOE_WINEDEBUG="err+all,warn+seh,fixme-all" w "$(basename "$exe")" NOSTARTUP >>"$run" 2>&1 || rc=$?
