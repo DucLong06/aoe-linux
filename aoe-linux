@@ -22,7 +22,7 @@
 # cnc-ddraw for crisp borderless fullscreen scaling, and the game files.
 set -euo pipefail
 
-VERSION="0.1.7"
+VERSION="0.1.8"
 
 # Pinned downloads: name, url, sha256. Bump together, never one without the other.
 WINE_VER="11.22"
@@ -462,7 +462,7 @@ game_running() { pgrep -u "$(id -u)" -fi '^[a-z]:\\.*\\(empires|empiresx|empires
 
 # Stop what is left of Wine in OUR prefix only (dplaysvr.exe, services); the
 # user's other Wine/Bottles prefixes are not touched.
-stop_leftovers() { [ -x "$RUNTIME/bin/wineserver" ] && "$RUNTIME/bin/wineserver" -k 2>/dev/null; true; }
+stop_leftovers() { if [ -x "$RUNTIME/bin/wineserver" ]; then "$RUNTIME/bin/wineserver" -k 2>/dev/null || true; fi; }
 
 # GNOME (and KDE) stop compositing a window that covers the whole screen
 # ("unredirect") and start again whenever something changes on top of it. Each
