@@ -14,6 +14,8 @@
 #   aoe-linux perf [smooth|sharp|safe]  smooth = all cores + OpenGL (default), sharp = + FSR, safe = old pinned mode
 #   aoe-linux name ["Name"]   show / set the multiplayer player name
 #   aoe-linux ime [on|off]    input method (Unikey, Bamboo...) in game: off by default
+#   aoe-linux vsync [on|off]  vsync, off by default (less input lag)
+#   aoe-linux composite [on|off]  keep GNOME compositing the game: no desktop flash, but frames show late
 #   aoe-linux repair          redo DirectPlay, registry and menu entries
 #   aoe-linux uninstall       remove the game environment (asks first)
 #
@@ -22,7 +24,7 @@
 # cnc-ddraw for crisp borderless fullscreen scaling, and the game files.
 set -euo pipefail
 
-VERSION="0.1.8"
+VERSION="0.1.9"
 
 # Pinned downloads: name, url, sha256. Bump together, never one without the other.
 WINE_VER="11.22"
@@ -648,6 +650,9 @@ apply_perf() {
         sharp) ini_set "$ini" singlecpu false; ini_set "$ini" renderer opengl; ini_set "$ini" shader 'Shaders\interpolation\fsr.glsl' ;;
         *)     ini_set "$ini" singlecpu false; ini_set "$ini" renderer opengl; ini_set "$ini" shader "$bil" ;;
     esac
+    # vsync adds a frame of input lag and, with a compositor, makes the menus
+    # show the previous state: off, unless `aoe-linux vsync on`
+    if [ "$(cfg_get vsync)" = on ]; then ini_set "$ini" vsync true; else ini_set "$ini" vsync false; fi
 }
 
 perf_cmd() {
@@ -693,7 +698,11 @@ play() {
     ln -sfn "$run" "$LOG"
     # shellcheck disable=SC2012
     ls -1t "$LOGDIR"/play-*.log 2>/dev/null | tail -n +11 | xargs -r rm -f
-    keep_composited
+    # Opt-in only: on NVIDIA + GNOME X11 a composited fullscreen game shows its
+    # frames late (the lobby showed "Ready" one click behind), so the default
+    # leaves the window unredirected. `aoe-linux composite on` trades that for
+    # no desktop flash when clicking fast.
+    if [ "$(cfg_get composite)" = on ]; then keep_composited; fi
     local t0 rc=0; t0=$(date +%s)
     # NOSTARTUP skips the intro videos (they can crash the game)
     AOE_WINEDEBUG="err+all,warn+seh,fixme-all" w "$(basename "$exe")" NOSTARTUP >>"$run" 2>&1 || rc=$?
@@ -949,6 +958,13 @@ case "$cmd" in
     lan)           lan_info ;;
     name)          set_name "${1:-}" ;;
     ime)           ime_cmd "${1:-}" ;;
+    composite|vsync)
+                   k=$cmd
+                   case "${1:-}" in
+                       on|off) cfg_set "$k" "$1"; say "%s: %s (next launch)" "%s: %s (áp dụng lần chơi sau)" "$k" "$1" ;;
+                       "")     say "%s: %s" "%s: %s" "$k" "$(cfg_get "$k" | grep . || echo off)" ;;
+                       *)      die "Use: aoe-linux %s on|off" "Cách dùng: aoe-linux %s on|off" "$k" ;;
+                   esac ;;
     play|run)      play "${1:-}" ;;
     windowed)      play "${1:-}" windowed ;;
     setup|import)  setup "${1:-}" ;;
