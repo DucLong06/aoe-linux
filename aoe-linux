@@ -460,7 +460,8 @@ wine_stop() { "$RUNTIME/bin/wineserver" -k 2>/dev/null || true; "$RUNTIME/bin/wi
 
 # Is one of the games still open? Wine shows game processes as "C:\...\Empiresx.exe",
 # so other programs that only mention the name (an editor, a shell) do not count.
-game_running() { pgrep -u "$(id -u)" -fi '^[a-z]:\\.*\\(empires|empiresx|empires2|age2_x1)\.exe' >/dev/null 2>&1; }
+game_pids() { pgrep -u "$(id -u)" -fi '^[a-z]:\\.*\\(empires|empiresx|empires2|age2_x1)\.exe' 2>/dev/null; }
+game_running() { game_pids >/dev/null; }
 
 # Stop what is left of Wine in OUR prefix only (dplaysvr.exe, services); the
 # user's other Wine/Bottles prefixes are not touched.
@@ -476,9 +477,10 @@ prefix_busy() {
 # The steps "is a game running? -> stop leftover Wine -> start the game" must
 # not interleave between two launches: a double click would otherwise run
 # wineserver -k while the first game is still starting. LAUNCH_FD holds a lock
-# file; launch_handoff passes it to a small helper that lets go once the game
+# file; launch_handoff passes it to a small helper that lets go once a NEW game
 # process is visible (or after 20 s), so the lock is never held during play and
-# no Wine process inherits it.
+# no Wine process inherits it. An older game that is just closing does not
+# count: its exit cleanup would otherwise kill the game we are starting.
 LAUNCH_FD="" LAUNCH_PID=""
 launch_lock() {
     command -v flock >/dev/null 2>&1 || return 0
@@ -499,9 +501,13 @@ launch_unlock() {
 }
 launch_handoff() {
     [ -n "$LAUNCH_FD" ] || return 0
+    local old; old=" $(game_pids | tr '\n' ' ' || true)"
     (
         set +e; i=0
-        while [ $i -lt 40 ] && ! game_running; do sleep 0.5; i=$((i + 1)); done
+        while [ $i -lt 40 ]; do
+            for p in $(game_pids); do case "$old" in *" $p "*) ;; *) exit 0 ;; esac; done
+            sleep 0.5; i=$((i + 1))
+        done
     ) </dev/null >/dev/null 2>&1 &
     LAUNCH_PID=$!
     launch_unlock
