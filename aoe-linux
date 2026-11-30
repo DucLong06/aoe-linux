@@ -479,10 +479,15 @@ prefix_busy() {
 # file; launch_handoff passes it to a small helper that lets go once the game
 # process is visible (or after 20 s), so the lock is never held during play and
 # no Wine process inherits it.
-LAUNCH_FD=""
+LAUNCH_FD="" LAUNCH_PID=""
 launch_lock() {
     command -v flock >/dev/null 2>&1 || return 0
     [ -z "$LAUNCH_FD" ] || return 0
+    # Our own helper is still waiting when wine failed before a game showed up:
+    # stop it, or the crash message would come up to 20 s late. `jobs` only
+    # lists our live children, so a reused pid is never signalled.
+    if [ -n "$LAUNCH_PID" ] && jobs -pr | grep -qx "$LAUNCH_PID"; then kill "$LAUNCH_PID" 2>/dev/null || true; fi
+    LAUNCH_PID=""
     mkdir -p "$DATA"
     exec {LAUNCH_FD}>"$DATA/.launch.lock"
     flock -w 60 "$LAUNCH_FD" || true
@@ -498,6 +503,7 @@ launch_handoff() {
         set +e; i=0
         while [ $i -lt 40 ] && ! game_running; do sleep 0.5; i=$((i + 1)); done
     ) </dev/null >/dev/null 2>&1 &
+    LAUNCH_PID=$!
     launch_unlock
 }
 
