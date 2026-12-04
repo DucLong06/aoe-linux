@@ -16,6 +16,7 @@
 #   aoe-linux ime [on|off]    input method (Unikey, Bamboo...) in game: off by default
 #   aoe-linux vsync [on|off]  vsync, off by default (less input lag)
 #   aoe-linux composite [on|off]  keep GNOME compositing the game: no desktop flash, but frames show late
+#   aoe-linux vdesktop [on|off]   run the game in a Wine virtual desktop the size of the main screen (off by default)
 #   aoe-linux repair          redo DirectPlay, registry and menu entries
 #   aoe-linux uninstall       remove the game environment (asks first)
 #
@@ -24,7 +25,7 @@
 # cnc-ddraw for crisp borderless fullscreen scaling, and the game files.
 set -euo pipefail
 
-VERSION="0.1.11"
+VERSION="0.1.12"
 
 # Pinned downloads: name, url, sha256. Bump together, never one without the other.
 WINE_VER="11.22"
@@ -460,7 +461,12 @@ wine_stop() { "$RUNTIME/bin/wineserver" -k 2>/dev/null || true; "$RUNTIME/bin/wi
 
 # Is one of the games still open? Wine shows game processes as "C:\...\Empiresx.exe",
 # so other programs that only mention the name (an editor, a shell) do not count.
-game_pids() { pgrep -u "$(id -u)" -fi '^[a-z]:\\.*\\(empires|empiresx|empires2|age2_x1)\.exe' 2>/dev/null; }
+# Neither does the Wine virtual desktop (aoe-linux vdesktop): its command line is
+# "C:\windows\system32\explorer.exe /desktop=... C:\Games\...\Empiresx.exe".
+game_pids() {
+    pgrep -u "$(id -u)" -afi '^[a-z]:\\.*\\(empires|empiresx|empires2|age2_x1)\.exe' 2>/dev/null \
+        | awk 'tolower($2) !~ /\\explorer\.exe$/ {print $1; n++} END {exit !n}'
+}
 game_running() { game_pids >/dev/null; }
 
 # Stop what is left of Wine in OUR prefix only (dplaysvr.exe, services); the
@@ -534,8 +540,9 @@ keep_composited() {
         while [ $i -lt 30 ] || game_running; do
             i=$((i + 1)); sleep 1
             [ $i -gt 3600 ] && break
+            # the game's own windows, or the Wine virtual desktop window around it
             for id in $(xwininfo -root -tree 2>/dev/null \
-                        | awk '/"(empires|empiresx|empires2|age2_x1)\.exe"/ && !/Default IME/ {print $1}'); do
+                        | awk '(/"(empires|empiresx|empires2|age2_x1)\.exe"/ || /"aoe-linux - Wine Desktop"/) && !/Default IME/ {print $1}'); do
                 case " $seen " in *" $id "*) continue ;; esac
                 xprop -id "$id" -f _NET_WM_BYPASS_COMPOSITOR 32c -set _NET_WM_BYPASS_COMPOSITOR 2 && seen="$seen $id"
             done
@@ -730,6 +737,73 @@ software_gl() {
     return 0
 }
 
+# Size of the primary monitor, e.g. 1920x1080 (the first monitor when none is
+# marked primary). `xrandr --listmonitors` prints "0: +*HDMI-0 1920/476x1080/268+1080+490".
+primary_size() {
+    local s=""
+    if command -v xrandr >/dev/null 2>&1; then
+        s=$(xrandr --listmonitors 2>/dev/null \
+            | awk 'NR > 1 { split($3, a, "[/x+]"); if (a[1] && a[3]) { sz = a[1] "x" a[3]; if (!first) first = sz; if ($2 ~ /\*/ && !prim) prim = sz } }
+                   END { print (prim ? prim : first) }' || true)
+    fi
+    echo "${s:-1024x768}"
+}
+
+# The screen must not blank, lock or sleep during a game: a monitor that goes to
+# sleep (DisplayPort ones drop off the bus) changes the screen layout under the
+# game. A background helper holds the inhibition, so the Wine command and its
+# exit status stay as they are. GNOME's own inhibitor is the one the desktop
+# honours; systemd-logind's is the fallback elsewhere.
+INHIBIT_PID=""
+inhibit_idle() {
+    [ -z "$INHIBIT_PID" ] || return 0
+    trap inhibit_stop EXIT
+    if command -v gnome-session-inhibit >/dev/null 2>&1; then
+        gnome-session-inhibit --app-id aoe-linux --reason "game running" --inhibit idle --inhibit-only \
+            </dev/null >/dev/null 2>&1 &
+        INHIBIT_PID=$!
+        # no GNOME session (other desktop, no session bus): it quits at once
+        sleep 0.3
+        jobs -pr | grep -qx "$INHIBIT_PID" && return 0
+        INHIBIT_PID=""
+    fi
+    if command -v systemd-inhibit >/dev/null 2>&1; then
+        systemd-inhibit --what=idle:sleep --who=aoe-linux --why="game running" sleep infinity \
+            </dev/null >/dev/null 2>&1 &
+        INHIBIT_PID=$!
+    fi
+    true
+}
+# `jobs` only lists our live children, so a reused pid is never signalled
+inhibit_stop() {
+    if [ -n "$INHIBIT_PID" ] && jobs -pr | grep -qx "$INHIBIT_PID"; then kill "$INHIBIT_PID" 2>/dev/null || true; fi
+    INHIBIT_PID=""
+}
+
+# `explorer /desktop` (aoe-linux vdesktop) returns only once every program in the
+# virtual desktop has quit, and Microsoft's dplaysvr.exe stays for days after a
+# LAN game. So follow the game itself: 10 s after it is gone, stop what is left,
+# as play() does after a direct launch. A game that never shows up (a broken
+# exe) would leave an empty desktop open forever: give up after 60 s.
+# explorer.exe exits with 0 whatever the game did, so its status is not passed
+# on (crashes are found in the log); a game that never showed up is a failure.
+vdesktop_wait() {
+    local pid=$1 seen=0 gone=0 waited=0
+    while kill -0 "$pid" 2>/dev/null; do
+        if game_running; then seen=1; gone=0
+        elif [ "$seen" = 1 ]; then
+            gone=$((gone + 1))
+            if [ "$gone" -ge 10 ] && ! prefix_busy; then stop_leftovers; fi
+        else
+            waited=$((waited + 1))
+            if [ "$waited" -ge 60 ] && ! prefix_busy; then stop_leftovers; fi
+        fi
+        sleep 1
+    done
+    wait "$pid" 2>/dev/null || true
+    [ "$seen" = 1 ] || { echo "# vdesktop: the game process was never seen"; return 1; }
+}
+
 perf_cmd() {
     case "${1:-}" in
         light)  cfg_set perf light;  say "Light mode: GDI drawing, for machines without a GPU" "Chế độ nhẹ: vẽ bằng GDI, cho máy không có card đồ họa" ;;
@@ -771,9 +845,15 @@ play() {
     # leaves something to read (WINEDEBUG=-all would leave nothing).
     mkdir -p "$LOGDIR"
     local run; run="$LOGDIR/play-$(date +%Y%m%d-%H%M%S).log"
+    local pm vd=off vsize=""; pm=$(cfg_get perf | grep . || echo smooth)
+    if [ "$pm" = smooth ] && software_gl; then pm="smooth->light"; fi
+    if [ "$(cfg_get vdesktop)" = on ]; then vd=on; vsize=$(primary_size); fi
     {
         echo "# aoe-linux $VERSION | $game $mode | $(date '+%F %T')"
-        echo "# session=${XDG_SESSION_TYPE:-?} display=${DISPLAY:-} wayland=${WAYLAND_DISPLAY:-} ime=$(cfg_get ime)"
+        echo "# session=${XDG_SESSION_TYPE:-?} desktop=${XDG_CURRENT_DESKTOP:-?} display=${DISPLAY:-} wayland=${WAYLAND_DISPLAY:-} ime=$(cfg_get ime)"
+        echo "# perf=$pm vsync=$(cfg_get vsync | grep . || echo off) composite=$(cfg_get composite | grep . || echo off) vdesktop=$vd${vsize:+ ($vsize)}"
+        # Wine's +timestamp counts seconds since boot: this line maps them to the clock
+        echo "# uptime=$(cut -d' ' -f1 /proc/uptime 2>/dev/null || echo ?) at $(date '+%T')"
         if command -v xrandr >/dev/null 2>&1; then xrandr --listmonitors 2>/dev/null | sed 's/^/# /' || true; fi
     } >"$run"
     ln -sfn "$run" "$LOG"
@@ -784,12 +864,33 @@ play() {
     # leaves the window unredirected. `aoe-linux composite on` trades that for
     # no desktop flash when clicking fast.
     launch_handoff
+    # after the handoff, so the helper never holds the launch lock
+    inhibit_idle
     if [ "$(cfg_get composite)" = on ]; then keep_composited; fi
     local t0 rc=0; t0=$(date +%s)
+    # Debug channels: timestamps (when did each error happen in a long session)
+    # and loaded DLLs (which ddraw.dll: cnc-ddraw or Wine's fallback). A user-set
+    # AOE_WINEDEBUG wins.
+    local dbg="${AOE_WINEDEBUG:-+timestamp,+loaddll,err+all,warn+seh,fixme-all}"
+    echo "# WINEDEBUG=$dbg" >>"$run"
     # NOSTARTUP skips the intro videos (they can crash the game)
-    AOE_WINEDEBUG="err+all,warn+seh,fixme-all" w "$(basename "$exe")" NOSTARTUP >>"$run" 2>&1 || rc=$?
+    if [ "$vd" = on ]; then
+        # Wine virtual desktop: mode changes the game asks for stay inside it and
+        # the real monitors are never switched. The full Windows path makes the
+        # game's command line match game_pids.
+        local wexe; wexe="C:\\Games\\$(basename "$dir")\\${exe//\//\\}"
+        AOE_WINEDEBUG="$dbg" w explorer "/desktop=aoe-linux,$vsize" "$wexe" NOSTARTUP >>"$run" 2>&1 &
+        vdesktop_wait $! >>"$run" || rc=$?
+    else
+        AOE_WINEDEBUG="$dbg" w "$(basename "$exe")" NOSTARTUP >>"$run" 2>&1 || rc=$?
+    fi
     local secs=$(( $(date +%s) - t0 ))
+    inhibit_stop
     echo "# exit=$rc after ${secs}s" >>"$run"
+    # a monitor that slept or was unplugged during the game shows up here
+    if command -v xrandr >/dev/null 2>&1; then
+        { echo "# Monitors at exit:"; xrandr --listmonitors 2>/dev/null | sed 's/^/# /' || true; } >>"$run"
+    fi
     # Microsoft's dplaysvr.exe does not quit with the game: it keeps Wine running
     # and port 47624 open. Close it when no other game window is left (the game
     # process can take a moment to go away after wine returns).
@@ -1001,15 +1102,25 @@ doctor() {
     say "Proxy:   %s" "Proxy:   %s" "$(proxy_desc)"
     local pm; pm=$(cfg_get perf | grep . || echo smooth); if [ "$pm" = smooth ] && software_gl; then pm=$(say "smooth -> light (no GPU found)" "smooth -> light (không thấy card đồ họa)"); fi
     say "Mode:    %s (aoe-linux perf)" "Chế độ:  %s (aoe-linux perf)" "$pm"
+    if [ "$(cfg_get vdesktop)" = on ]; then say "Virtual desktop: on, %s (aoe-linux vdesktop)" "Màn hình ảo: bật, %s (aoe-linux vdesktop)" "$(primary_size)"; fi
     if ufw_enabled; then say "Firewall: ufw on, LAN ports opened for: %s (aoe-linux firewall status)" "Tường lửa: ufw bật, đã mở cổng LAN cho: %s (aoe-linux firewall status)" "$(cfg_get firewall_nets | grep . || echo -)"; fi
     if [ -e "$LOG" ]; then
         local real; real=$(readlink -f "$LOG")
         say "Last run log: %s" "Log lần chơi gần nhất: %s" "$real"
         # pipefail: a grep that finds nothing must not end doctor
         grep -E '^# (aoe-linux|exit|CRASH)' "$real" | sed 's/^/  /' || true
-        # the distinct Wine errors, most frequent first, minus GPU/EGL noise
-        grep -aE ':(err|warn):' "$real" | grep -avE 'libEGL|NtUserChangeDisplaySettings|winemenubuilder' \
-            | sed -E 's/^[0-9a-f]{4}://' | sort | uniq -c | sort -rn | head -8 | sed 's/^/  /' || true
+        grep -E '^# (perf|uptime|WINEDEBUG)' "$real" | sed 's/^/  /' || true
+        # the distinct Wine errors, most frequent first, minus GPU/EGL noise; the
+        # +timestamp prefix (seconds since boot) and the thread id are cut off so
+        # the same error counts once
+        grep -aE ':(err|warn):' "$real" | grep -avE 'libEGL|winemenubuilder' \
+            | sed -E 's/^[0-9]+\.[0-9]+://; s/^[0-9a-f]{4}://' | sort | uniq -c | sort -rn | head -8 | sed 's/^/  /' || true
+        # display mode changes Wine refused: shown, not hidden (a crash suspect)
+        local nd; nd=$(grep -ac 'NtUserChangeDisplaySettings' "$real" || true)
+        if [ "${nd:-0}" -gt 0 ]; then
+            say "Display mode changes refused by Wine: %s (aoe-linux vdesktop on keeps them inside a virtual desktop)" \
+                "Số lần Wine từ chối đổi chế độ màn hình: %s (aoe-linux vdesktop on giữ chúng trong màn hình ảo)" "$nd"
+        fi
         local n; n=$(grep -l '^# CRASH' "$LOGDIR"/play-*.log 2>/dev/null | wc -l || true)
         [ "$n" -gt 0 ] && say "Crashes in the last 10 runs: %s (logs in %s)" "Số lần crash trong 10 lần chơi gần nhất: %s (log ở %s)" "$n" "$LOGDIR"
     fi
@@ -1044,7 +1155,7 @@ case "$cmd" in
     lan)           lan_info ;;
     name)          set_name "${1:-}" ;;
     ime)           ime_cmd "${1:-}" ;;
-    composite|vsync)
+    composite|vsync|vdesktop)
                    k=$cmd
                    case "${1:-}" in
                        on|off) cfg_set "$k" "$1"; say "%s: %s (next launch)" "%s: %s (áp dụng lần chơi sau)" "$k" "$1" ;;
