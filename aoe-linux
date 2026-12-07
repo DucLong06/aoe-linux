@@ -793,10 +793,10 @@ vdesktop_wait() {
         if game_running; then seen=1; gone=0
         elif [ "$seen" = 1 ]; then
             gone=$((gone + 1))
-            if [ "$gone" -ge 10 ] && ! prefix_busy; then stop_leftovers; fi
+            if [ "$gone" -ge 10 ]; then launch_lock; prefix_busy || stop_leftovers; launch_unlock; fi
         else
             waited=$((waited + 1))
-            if [ "$waited" -ge 60 ] && ! prefix_busy; then stop_leftovers; fi
+            if [ "$waited" -ge 60 ]; then launch_lock; prefix_busy || stop_leftovers; launch_unlock; fi
         fi
         sleep 1
     done
