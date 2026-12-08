@@ -1149,32 +1149,37 @@ update_cmd() {
     rc=0; upd_get "$UPDATE_URL/aoe-linux" "$f" "$f.err" || rc=$?
     if [ "$rc" != 0 ]; then rm -f "$f"; upd_fail "$UPDATE_URL/aoe-linux" "$rc" "$f.err"; fi
 
+    # sha256 first, and it is required: without it a download that was cut short
+    # (or swapped) on a line boundary still parses and would be installed.
+    # Nothing downloaded is handed to bash, even for bash -n, before it matches.
+    local sf=$UPD_TMP/aoe-linux.sha256 want got
+    rc=0; upd_get "$UPDATE_URL/aoe-linux.sha256" "$sf" "$sf.err" || rc=$?
+    if [ "$rc" != 0 ]; then
+        rm -f "$f"
+        if [ "$rc" = 22 ] && grep -qa 'error: 404' "$sf.err" 2>/dev/null; then
+            die "No sha256 is published (%s), so the download cannot be verified. Nothing was installed." \
+                "Máy chủ không có file sha256 (%s) nên không kiểm chứng được bản tải về. Không cài gì." "$UPDATE_URL/aoe-linux.sha256"
+        fi
+        fetch_fail "$UPDATE_URL/aoe-linux.sha256" "$rc" "$sf.err"
+    fi
+    want=$(head -c 256 "$sf" | awk 'NR == 1 { print tolower($1) }')
+    if ! [[ "$want" =~ ^[0-9a-f]{64}$ ]]; then
+        rm -f "$f"
+        die "The published sha256 file is not valid (%s). Nothing was installed." \
+            "File sha256 trên máy chủ không hợp lệ (%s). Không cài gì." "$UPDATE_URL/aoe-linux.sha256"
+    fi
+    got=$(sha256sum "$f" | cut -d' ' -f1)
+    if [ "$got" != "$want" ]; then
+        rm -f "$f"
+        die "sha256 mismatch: expected %s, got %s.\nThe file was deleted, nothing was installed (just published? try again in a few minutes)." \
+            "sha256 không khớp: cần %s, nhận được %s.\nĐã xoá file, không cài gì (vừa đăng bản mới? thử lại sau vài phút)." "$want" "$got"
+    fi
+    say "sha256 OK" "sha256 khớp"
+
     if ! bash -n "$f" 2>"$f.syn"; then
         local why; why=$(head -3 "$f.syn"); rm -f "$f"
         die "The downloaded script does not parse (bash -n):\n%s\nIt was deleted, nothing was installed." \
             "Script tải về bị lỗi cú pháp (bash -n):\n%s\nĐã xoá, không cài gì." "$why"
-    fi
-
-    local sf=$UPD_TMP/aoe-linux.sha256 want got
-    rc=0; upd_get "$UPDATE_URL/aoe-linux.sha256" "$sf" "$sf.err" || rc=$?
-    if [ "$rc" = 0 ]; then
-        want=$(head -c 256 "$sf" | awk 'NR == 1 { print tolower($1) }')
-        if ! [[ "$want" =~ ^[0-9a-f]{64}$ ]]; then
-            rm -f "$f"
-            die "The published sha256 file is not valid (%s). Nothing was installed." \
-                "File sha256 trên máy chủ không hợp lệ (%s). Không cài gì." "$UPDATE_URL/aoe-linux.sha256"
-        fi
-        got=$(sha256sum "$f" | cut -d' ' -f1)
-        if [ "$got" != "$want" ]; then
-            rm -f "$f"
-            die "sha256 mismatch: expected %s, got %s.\nThe file was deleted, nothing was installed (just published? try again in a few minutes)." \
-                "sha256 không khớp: cần %s, nhận được %s.\nĐã xoá file, không cài gì (vừa đăng bản mới? thử lại sau vài phút)." "$want" "$got"
-        fi
-        say "sha256 OK" "sha256 khớp"
-    elif [ "$rc" = 22 ] && grep -qa 'error: 404' "$sf.err" 2>/dev/null; then
-        say "No sha256 published, checked the script with bash -n only" "Không có file sha256, chỉ kiểm tra script bằng bash -n"
-    else
-        rm -f "$f"; fetch_fail "$UPDATE_URL/aoe-linux.sha256" "$rc" "$sf.err"
     fi
 
     local gotver; gotver=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "$f" | head -1)
