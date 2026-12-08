@@ -1,6 +1,10 @@
+# agent workflow scratch
+BRIEF*.md
+RESULT*.md
+REVIEW*.md
+GLM-*.md
+*.log
+crash.log
 dist/
 *.deb
-*.log
 .launch-*.sh
-BRIEF-*.md
-RESULT*.md
