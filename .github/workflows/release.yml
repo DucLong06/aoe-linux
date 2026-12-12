@@ -2,6 +2,11 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to (re)build and upload assets for, e.g. v0.1.12'
+        required: true
 
 permissions:
   contents: write
@@ -10,12 +15,16 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - name: version matches the tag
         run: |
           v=$(sed -n 's/^VERSION="\(.*\)"/\1/p' aoe-linux)
-          test "v$v" = "${GITHUB_REF_NAME}" || { echo "script VERSION=$v but tag=${GITHUB_REF_NAME}"; exit 1; }
+          test "v$v" = "$TAG" || { echo "script VERSION=$v but tag=$TAG"; exit 1; }
       - name: build .deb
         run: |
           bash scripts/build-deb.sh
@@ -29,5 +38,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/aoe-linux_*_all.deb dist/aoe-linux_all.deb dist/SHA256SUMS \
-            --title "aoe-linux $GITHUB_REF_NAME" --generate-notes
+          # A release may already exist (created by hand right after pushing the tag):
+          # then only (re)upload the assets instead of failing.
+          files=(dist/aoe-linux_*_all.deb dist/aoe-linux_all.deb dist/SHA256SUMS)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --title "aoe-linux $TAG" --generate-notes
+          fi
